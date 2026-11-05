@@ -6,16 +6,47 @@ const { authenticateToken } = require('../middleware/auth');
 const { recalculateDailyClosingsFrom } = require('./cash');
 const BankAccountService = require('../services/bankAccountService');
 
+// Helper to normalize any date input to canonical YYYY-MM-DD
+function normalizeToIsoDate(val) {
+  if (!val || typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  // YYYY-MM-DD or YYYY/MM/DD
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (ymdMatch) {
+    const y = ymdMatch[1];
+    const m = String(ymdMatch[2]).padStart(2, '0');
+    const d = String(ymdMatch[3]).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const d = String(dmyMatch[1]).padStart(2, '0');
+    const m = String(dmyMatch[2]).padStart(2, '0');
+    const y = dmyMatch[3];
+    return `${y}-${m}-${d}`;
+  }
+  return trimmed;
+}
+
 // GET ALL TRANSACTIONS WITH OPTIONAL PAGINATION AND FILTERS
 router.get('/', authenticateToken, async (req, res) => {
   const userId = req.user.userId;
-  const { date, type, category, search, month, accountId, page, limit } = req.query;
+  const { date, type, category, search, month, accountId, page, limit, from, to } = req.query;
 
   try {
     const query = { userId };
 
-    if (date) {
-      query.date = date;
+    const normDate = normalizeToIsoDate(date);
+    const normFrom = normalizeToIsoDate(from);
+    const normTo = normalizeToIsoDate(to);
+
+    if (normDate) {
+      query.date = normDate;
+    } else if (normFrom || normTo) {
+      query.date = {};
+      if (normFrom) query.date.$gte = normFrom;
+      if (normTo) query.date.$lte = normTo;
     } else if (month) {
       query.date = { $regex: `^${month}` };
     }

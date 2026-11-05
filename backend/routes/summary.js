@@ -5,10 +5,33 @@ const { authenticateToken } = require('../middleware/auth');
 const CashCalculationService = require('../services/cashCalculationService');
 const BankAccountService = require('../services/bankAccountService');
 
+// Helper to normalize any date input to canonical YYYY-MM-DD
+function normalizeToIsoDate(val) {
+  if (!val || typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  // YYYY-MM-DD or YYYY/MM/DD
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (ymdMatch) {
+    const y = ymdMatch[1];
+    const m = String(ymdMatch[2]).padStart(2, '0');
+    const d = String(ymdMatch[3]).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const d = String(dmyMatch[1]).padStart(2, '0');
+    const m = String(dmyMatch[2]).padStart(2, '0');
+    const y = dmyMatch[3];
+    return `${y}-${m}-${d}`;
+  }
+  return trimmed;
+}
+
 // 1. DASHBOARD SUMMARY — OPTIMIZED WITH MONGODB AGGREGATION & CASH SERVICE
 router.get('/dashboard', authenticateToken, async (req, res) => {
   const userId = req.user.userId;
-  const today = req.query.date || new Date().toISOString().split('T')[0];
+  const today = normalizeToIsoDate(req.query.date) || req.query.date || new Date().toISOString().split('T')[0];
 
   try {
     const [user, cashData, todayAgg, recentTransactions, bankAccounts] = await Promise.all([
@@ -386,8 +409,10 @@ router.get('/monthly-summary', authenticateToken, async (req, res) => {
 // 5. DATE RANGE MULTI-DAY SUMMARY & DETAILED REPORT ENDPOINT
 router.get('/range-report', authenticateToken, async (req, res) => {
   const userId = req.user.userId;
-  const fromDate = req.query.from || req.query.fromDate;
-  const toDate = req.query.to || req.query.toDate || fromDate;
+  const rawFrom = req.query.from || req.query.fromDate;
+  const rawTo = req.query.to || req.query.toDate || rawFrom;
+  const fromDate = normalizeToIsoDate(rawFrom) || rawFrom;
+  const toDate = normalizeToIsoDate(rawTo) || rawTo;
 
   if (!fromDate) {
     return res.status(400).json({ error: 'from date query parameter is required (YYYY-MM-DD)' });

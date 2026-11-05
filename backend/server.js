@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const { connectDB } = require('./db_mongo');
 
 const authRoutes = require('./routes/auth');
@@ -9,6 +10,7 @@ const bankAccountRoutes = require('./routes/bankAccounts');
 const cashRoutes = require('./routes/cash');
 const summaryRoutes = require('./routes/summary');
 const settingsRoutes = require('./routes/settings');
+const appUpdateRoutes = require('./routes/appUpdate');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -33,6 +35,14 @@ app.use('/api/bank-accounts', bankAccountRoutes);
 app.use('/api/cash', cashRoutes.router || cashRoutes);
 app.use('/api/summary', summaryRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/app-update', appUpdateRoutes);
+
+// Static hosting for APK releases (optional direct hosting)
+const releasesDir = path.join(__dirname, 'public', 'releases');
+if (!fs.existsSync(releasesDir)) {
+  fs.mkdirSync(releasesDir, { recursive: true });
+}
+app.use('/releases', express.static(releasesDir));
 
 // Health check
 app.get('/api/health', (req, res) => {
