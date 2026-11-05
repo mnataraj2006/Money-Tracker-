@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "cap:sync": "npx cap sync android",
+    "release": "node ../scripts/release.cjs",
     "build:apk": "node build-apk.cjs"
   },
   "dependencies": {

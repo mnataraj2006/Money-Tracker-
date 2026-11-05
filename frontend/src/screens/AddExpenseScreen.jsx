@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Bell, Save, Calendar, Mic, X, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Mic, X, AlertTriangle } from 'lucide-react';
 import { transactionsAPI, bankAccountsAPI } from '../services/api';
 import { useDataCache } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -7,13 +7,20 @@ import { useRegisterModal } from '../context/NavigationContext';
 import VoiceEntryModal from '../components/VoiceEntryModal';
 import TransactionNameAutocomplete from '../components/TransactionNameAutocomplete';
 
+const normalizePaymentMethod = (pm) => {
+  if (!pm) return 'CASH';
+  const upper = String(pm).toUpperCase();
+  if (upper === 'UPI' || upper === 'BANK') return 'UPI';
+  return 'CASH';
+};
+
 export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editTx }) {
   const { clearCache } = useDataCache();
   const { t } = useLanguage();
 
   const [amount, setAmount] = useState(editTx ? editTx.amount : '');
   const [name, setName] = useState(editTx ? (editTx.transactionName || editTx.name || '') : '');
-  const [paymentMethod, setPaymentMethod] = useState(editTx ? editTx.paymentMethod : 'CASH');
+  const [paymentMethod, setPaymentMethod] = useState(editTx ? normalizePaymentMethod(editTx.paymentMethod) : 'CASH');
   const [accountId, setAccountId] = useState(editTx?.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : '');
   const [bankAccounts, setBankAccounts] = useState([]);
   const [date, setDate] = useState(editTx ? editTx.date : (initialDate || new Date().toISOString().split('T')[0]));
@@ -28,8 +35,9 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
     name: editTx ? (editTx.transactionName || editTx.name || '').trim() : '',
     amount: editTx ? String(editTx.amount || '').trim() : '',
     note: editTx ? (editTx.description === 'string' ? '' : (editTx.description || '')).trim() : '',
-    paymentMethod: editTx ? editTx.paymentMethod : 'CASH',
-    accountId: editTx?.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : ''
+    paymentMethod: editTx ? normalizePaymentMethod(editTx.paymentMethod) : 'CASH',
+    accountId: editTx?.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : '',
+    date: editTx ? (editTx.date ? editTx.date.split('T')[0] : '') : ''
   });
 
   // Quick add bank modal
@@ -39,6 +47,35 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
   const [quickBankLoading, setQuickBankLoading] = useState(false);
   const [quickBankError, setQuickBankError] = useState('');
 
+  // Keep state synchronized if editTx prop changes
+  useEffect(() => {
+    if (editTx) {
+      const pm = normalizePaymentMethod(editTx.paymentMethod);
+      const initialName = editTx.transactionName || editTx.name || '';
+      const initialAmt = editTx.amount ? String(editTx.amount) : '';
+      const rawDesc = editTx.description || editTx.note || '';
+      const initialDesc = rawDesc === 'string' ? '' : rawDesc;
+      const initialDateVal = editTx.date ? editTx.date.split('T')[0] : (initialDate || new Date().toISOString().split('T')[0]);
+      const initialAcc = editTx.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : '';
+
+      setName(initialName);
+      setAmount(initialAmt);
+      setPaymentMethod(pm);
+      setNote(initialDesc);
+      setDate(initialDateVal);
+      setAccountId(initialAcc);
+
+      initialValuesRef.current = {
+        name: initialName.trim(),
+        amount: initialAmt.trim(),
+        note: initialDesc.trim(),
+        paymentMethod: pm,
+        accountId: initialAcc,
+        date: initialDateVal
+      };
+    }
+  }, [editTx, initialDate]);
+
   useEffect(() => {
     loadBankAccounts();
   }, []);
@@ -46,7 +83,14 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
   const loadBankAccounts = async () => {
     try {
       const res = await bankAccountsAPI.getAll();
-      setBankAccounts(res.bankAccounts || []);
+      const accounts = res.bankAccounts || [];
+      setBankAccounts(accounts);
+
+      if (editTx?.accountId && accounts.some(a => a.id === editTx.accountId)) {
+        setAccountId(editTx.accountId);
+      } else if (editTx?.paymentMethod === 'UPI' && accounts.length > 0 && !accountId) {
+        setAccountId(accounts[0].id);
+      }
     } catch (err) {
       console.error('Failed to load bank accounts:', err);
     }
@@ -60,7 +104,8 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
       String(amount).trim() !== init.amount ||
       note.trim() !== init.note ||
       paymentMethod !== init.paymentMethod ||
-      accountId !== init.accountId
+      accountId !== init.accountId ||
+      date !== init.date
     );
   };
 
@@ -81,7 +126,9 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
       setShowConfirmDiscard(true);
       return true;
     }
-    onBack();
+    if (onBack) {
+      onBack();
+    }
     return true;
   };
 
@@ -123,23 +170,33 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     setError('');
 
     const numAmount = parseFloat(amount);
     if (!amount || isNaN(numAmount) || numAmount <= 0) {
-      setError('Please enter a valid amount greater than 0');
+      setError(t('validAmountError') || 'Please enter a valid amount greater than 0');
       return;
     }
 
     if (!name.trim()) {
-      setError('Please enter a transaction name');
+      setError(t('enterTransactionName') || 'Please enter a transaction name');
       return;
     }
 
-    if (paymentMethod === 'UPI' && (!accountId || accountId === 'CASH')) {
-      setError('Please select a Bank Account for UPI transaction');
-      return;
+    let finalAccountId = accountId;
+    if (paymentMethod === 'UPI') {
+      if (!finalAccountId || finalAccountId === 'CASH') {
+        if (bankAccounts.length > 0) {
+          finalAccountId = bankAccounts[0].id;
+          setAccountId(finalAccountId);
+        } else {
+          setError(t('selectBankAccountError') || 'Please select a Bank Account for UPI transaction');
+          return;
+        }
+      }
+    } else {
+      finalAccountId = 'CASH';
     }
 
     setLoading(true);
@@ -149,8 +206,9 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
         amount: numAmount,
         transactionName: name.trim(),
         name: name.trim(),
+        category: editTx?.category || 'General',
         paymentMethod,
-        accountId: paymentMethod === 'CASH' ? 'CASH' : accountId,
+        accountId: finalAccountId,
         description: note,
         date
       };
@@ -170,8 +228,17 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
   };
 
   return (
-    <div className="screen-container">
-      {/* Header */}
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        width: '100%',
+        backgroundColor: 'var(--bg-app)',
+        position: 'relative'
+      }}
+    >
+      {/* 1. Shared Header */}
       <div className="app-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className="app-header-icon" onClick={handleDismiss} style={{ cursor: 'pointer' }}>
@@ -181,12 +248,13 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
+            type="button"
             onClick={() => setIsVoiceModalOpen(true)}
             style={{
-              padding: '6px 12px',
+              padding: '6px 14px',
               borderRadius: '20px',
               backgroundColor: '#021A1A',
-              color: '#FFF',
+              color: '#FFFFFF',
               border: 'none',
               display: 'flex',
               alignItems: 'center',
@@ -197,29 +265,38 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
             }}
           >
             <Mic size={14} />
-            Voice
+            <span>Voice</span>
           </button>
         </div>
       </div>
 
-      <div className="main-content">
+      {/* 2. Scrollable Form Content */}
+      <div
+        className="main-content-scroll"
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: '16px var(--page-padding-x) 40px var(--page-padding-x)',
+          WebkitOverflowScrolling: 'touch'
+        }}
+      >
         {error && <div className="error-banner">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {/* 1. Transaction Name */}
-          <div className="form-group" style={{ marginBottom: '16px' }}>
+          <div className="form-group">
             <label className="form-label">{t('transactionName')}</label>
             <TransactionNameAutocomplete
               value={name}
               onChange={setName}
               type="EXPENSE"
-              placeholder={t('transactionNamePlaceholder') || 'e.g. Vegetables, Petrol, Tea'}
+              placeholder={t('transactionNamePlaceholder') || 'e.g. Vegetables, Petrol, Groceries'}
               required
             />
           </div>
 
           {/* 2. Amount */}
-          <div className="form-group" style={{ marginBottom: '16px' }}>
+          <div className="form-group">
             <label className="form-label">{t('amount')} (₹)</label>
             <input
               type="number"
@@ -233,7 +310,7 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
           </div>
 
           {/* 3. Description (Optional) */}
-          <div className="form-group" style={{ marginBottom: '16px' }}>
+          <div className="form-group">
             <label className="form-label">{t('descriptionOptional')}</label>
             <input
               type="text"
@@ -245,50 +322,71 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
           </div>
 
           {/* 4. Payment Method */}
-          <div className="form-group" style={{ marginBottom: '16px' }}>
+          <div className="form-group">
             <label className="form-label">{t('paymentMethod')}</label>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '10px'
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setPaymentMethod('CASH')}
                 style={{
-                  flex: 1,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: `1.5px solid ${paymentMethod === 'CASH' ? '#16A34A' : '#CBD5E1'}`,
-                  background: paymentMethod === 'CASH' ? '#DCFCE7' : '#FFF',
-                  color: paymentMethod === 'CASH' ? '#16A34A' : '#64748B',
-                  fontWeight: '700',
+                  minHeight: '48px',
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  border: `2px solid ${paymentMethod === 'CASH' ? '#16A34A' : '#CBD5E1'}`,
+                  background: paymentMethod === 'CASH' ? '#DCFCE7' : '#FFFFFF',
+                  color: paymentMethod === 'CASH' ? '#15803D' : '#64748B',
+                  fontWeight: paymentMethod === 'CASH' ? '800' : '600',
                   fontSize: '13px',
-                  cursor: 'pointer'
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  boxShadow: paymentMethod === 'CASH' ? '0 2px 8px rgba(22, 163, 74, 0.2)' : 'none',
+                  transition: 'all 0.15s ease'
                 }}
               >
-                💵 {t('cash')} ({t('cashAtHome') || 'Cash at Home'})
+                <span>💵</span>
+                <span>{t('cash')} ({t('cashAtHome') || 'Cash at Home'})</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setPaymentMethod('UPI')}
                 style={{
-                  flex: 1,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: `1.5px solid ${paymentMethod === 'UPI' ? '#4338CA' : '#CBD5E1'}`,
-                  background: paymentMethod === 'UPI' ? '#EEF2FF' : '#FFF',
+                  minHeight: '48px',
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  border: `2px solid ${paymentMethod === 'UPI' ? '#4338CA' : '#CBD5E1'}`,
+                  background: paymentMethod === 'UPI' ? '#EEF2FF' : '#FFFFFF',
                   color: paymentMethod === 'UPI' ? '#4338CA' : '#64748B',
-                  fontWeight: '700',
+                  fontWeight: paymentMethod === 'UPI' ? '800' : '600',
                   fontSize: '13px',
-                  cursor: 'pointer'
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  boxShadow: paymentMethod === 'UPI' ? '0 2px 8px rgba(67, 56, 202, 0.2)' : 'none',
+                  transition: 'all 0.15s ease'
                 }}
               >
-                📱 {t('upi') || 'UPI'}
+                <span>📱</span>
+                <span>{t('upi') || 'UPI'}</span>
               </button>
             </div>
 
             {/* Bank Account Selector when UPI is chosen */}
             {paymentMethod === 'UPI' && (
-              <div style={{ marginTop: '8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: '700', color: '#1E293B' }}>
+              <div style={{ marginTop: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>
                     {t('selectBankAccount')} *
                   </label>
                   <button
@@ -302,15 +400,17 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
                 <select
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
+                  className="form-input"
                   style={{
                     width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
+                    height: '48px',
+                    borderRadius: '10px',
                     border: '1.5px solid #CBD5E1',
-                    background: '#FFF',
+                    background: '#FFFFFF',
                     fontSize: '14px',
                     fontWeight: '600',
                     color: accountId ? '#1E293B' : '#64748B',
+                    padding: '0 14px',
                     outline: 'none'
                   }}
                   required
@@ -327,7 +427,7 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
           </div>
 
           {/* 5. Date */}
-          <div className="form-group" style={{ marginBottom: '24px' }}>
+          <div className="form-group" style={{ marginBottom: '10px' }}>
             <label className="form-label">{t('date')}</label>
             <input
               type="date"
@@ -338,14 +438,32 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
             />
           </div>
 
+          {/* 6. Save Button */}
           <button
             type="submit"
-            className="btn btn-primary"
+            className="btn"
             disabled={loading}
-            style={{ width: '100%', backgroundColor: '#DC2626', borderColor: '#DC2626' }}
+            style={{
+              width: '100%',
+              height: '52px',
+              backgroundColor: '#DC2626',
+              color: '#FFFFFF',
+              borderRadius: '12px',
+              fontSize: '15px',
+              fontWeight: '700',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              border: 'none',
+              boxShadow: '0 4px 14px rgba(220, 38, 38, 0.3)',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              opacity: loading ? 0.75 : 1,
+              marginTop: '8px'
+            }}
           >
             <Save size={18} />
-            {loading ? '...' : (editTx ? t('saveChanges') : t('saveExpense'))}
+            <span>{loading ? (t('saving') || 'Saving...') : (editTx ? t('saveChanges') : t('saveExpense'))}</span>
           </button>
         </form>
       </div>
@@ -362,9 +480,35 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
 
       {/* Quick Add Bank Account Dialog */}
       {showAddBankModal && (
-        <div className="confirm-backdrop" onClick={() => setShowAddBankModal(false)} style={{ zIndex: 100002 }}>
-          <div className="confirm-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', width: '90%' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', borderBottom: '1px solid #E2E8F0', paddingBottom: '8px' }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100002,
+            padding: '20px'
+          }}
+          onClick={() => setShowAddBankModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '20px',
+              padding: '24px 20px',
+              maxWidth: '400px',
+              width: '90%',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', borderBottom: '1px solid #E2E8F0', paddingBottom: '10px' }}>
               <div style={{ fontSize: '17px', fontWeight: '800', color: '#1E293B' }}>
                 {t('addBankAccount')}
               </div>
@@ -378,54 +522,66 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
             </div>
 
             {quickBankError && (
-              <div style={{ background: '#FEE2E2', color: '#DC2626', padding: '8px 12px', borderRadius: '8px', marginBottom: '12px', fontSize: '13px', fontWeight: '600' }}>
+              <div className="error-banner" style={{ marginBottom: '12px' }}>
                 {quickBankError}
               </div>
             )}
 
-            <form onSubmit={handleQuickAddBank} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: '700', color: '#1E293B', marginBottom: '4px', display: 'block' }}>
-                  {t('bankName')} *
-                </label>
+            <form onSubmit={handleQuickAddBank} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="form-group">
+                <label className="form-label">{t('bankName') || 'Bank Name'}</label>
                 <input
                   type="text"
-                  placeholder={t('enterBankName')}
+                  className="form-input"
                   value={quickBankName}
                   onChange={(e) => setQuickBankName(e.target.value)}
-                  style={{ width: '100%', padding: '10px 12px', fontSize: '14px', borderRadius: '8px', border: '1.5px solid #CBD5E1', outline: 'none', background: '#FAFAFA' }}
+                  placeholder="e.g. HDFC Bank, SBI"
                   required
-                  autoFocus
                 />
               </div>
 
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: '700', color: '#1E293B', marginBottom: '4px', display: 'block' }}>
-                  {t('openingBalance')} (₹)
-                </label>
+              <div className="form-group">
+                <label className="form-label">{t('openingBalance') || 'Opening Balance'} (₹)</label>
                 <input
                   type="number"
-                  step="any"
-                  placeholder="0.00"
+                  className="form-input"
                   value={quickOpeningBalance}
                   onChange={(e) => setQuickOpeningBalance(e.target.value)}
-                  style={{ width: '100%', padding: '10px 12px', fontSize: '15px', fontWeight: '700', borderRadius: '8px', border: '1.5px solid #CBD5E1', outline: 'none', background: '#FAFAFA' }}
+                  placeholder="0.00"
+                  step="any"
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                 <button
                   type="button"
                   onClick={() => setShowAddBankModal(false)}
-                  disabled={quickBankLoading}
-                  style={{ flex: 1, padding: '10px', background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '8px', fontWeight: '700', cursor: 'pointer' }}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    borderRadius: '12px',
+                    backgroundColor: '#F1F5F9',
+                    border: 'none',
+                    fontWeight: '700',
+                    color: '#64748B',
+                    cursor: 'pointer'
+                  }}
                 >
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={quickBankLoading}
-                  style={{ flex: 1, padding: '10px', background: '#16247B', color: '#FFFFFF', border: 'none', borderRadius: '8px', fontWeight: '700', cursor: 'pointer' }}
+                  style={{
+                    flex: 1.3,
+                    padding: '12px',
+                    borderRadius: '12px',
+                    backgroundColor: '#DC2626',
+                    border: 'none',
+                    fontWeight: '700',
+                    color: '#FFFFFF',
+                    cursor: quickBankLoading ? 'not-allowed' : 'pointer'
+                  }}
                 >
                   {quickBankLoading ? '...' : (t('save') || 'Save')}
                 </button>
@@ -437,13 +593,40 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
 
       {/* Discard Confirmation Dialog */}
       {showConfirmDiscard && (
-        <div className="confirm-backdrop" onClick={() => setShowConfirmDiscard(false)} style={{ zIndex: 100003 }}>
-          <div className="confirm-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '380px', width: '90%', textAlign: 'center' }}>
-            <AlertTriangle size={40} color="#DC2626" style={{ margin: '0 auto 10px' }} />
-            <div style={{ fontSize: '18px', fontWeight: '800', color: '#1E293B', marginBottom: '6px' }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100003,
+            padding: '20px'
+          }}
+          onClick={() => setShowConfirmDiscard(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '20px',
+              padding: '24px 20px',
+              maxWidth: '380px',
+              width: '90%',
+              textAlign: 'center',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AlertTriangle size={42} color="#DC2626" style={{ margin: '0 auto 12px' }} />
+            <div style={{ fontSize: '18px', fontWeight: '800', color: '#1E293B', marginBottom: '8px' }}>
               {t('discardTransaction')}
             </div>
-            <div style={{ fontSize: '14px', color: '#64748B', marginBottom: '18px', lineHeight: '1.4' }}>
+            <div style={{ fontSize: '14px', color: '#64748B', marginBottom: '20px', lineHeight: '1.4' }}>
               {t('unsavedChangesMessage')}
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
@@ -456,7 +639,7 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
                   background: '#F1F5F9',
                   color: '#334155',
                   border: 'none',
-                  borderRadius: '10px',
+                  borderRadius: '12px',
                   fontSize: '14px',
                   fontWeight: '700',
                   cursor: 'pointer'
@@ -468,7 +651,7 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
                 type="button"
                 onClick={() => {
                   setShowConfirmDiscard(false);
-                  onBack();
+                  if (onBack) onBack();
                 }}
                 style={{
                   flex: 1,
@@ -476,10 +659,11 @@ export default function AddExpenseScreen({ onBack, onSuccess, initialDate, editT
                   background: '#DC2626',
                   color: '#FFFFFF',
                   border: 'none',
-                  borderRadius: '10px',
+                  borderRadius: '12px',
                   fontSize: '14px',
                   fontWeight: '700',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 8px rgba(220, 38, 38, 0.25)'
                 }}
               >
                 {t('discard')}

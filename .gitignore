@@ -34,5 +34,6 @@ scratch/
 
 # Android build outputs
 *.apk
+release/
 frontend/android/app/build/
 frontend/android/build/

@@ -19,7 +19,9 @@ import SimplePassbookView from './screens/SimplePassbookView';
 import BanksScreen from './screens/BanksScreen';
 import BankAccountDetailsScreen from './screens/BankAccountDetailsScreen';
 import ReportsScreen from './screens/ReportsScreen';
+import TransactionSummaryScreen from './screens/TransactionSummaryScreen';
 import SplashScreen from './components/SplashScreen';
+import UpdateModal from './components/UpdateModal';
 import { authAPI, settingsAPI } from './services/api';
 import { checkAndRunScheduledBackup } from './services/backupScheduler';
 import { LanguageProvider } from './context/LanguageContext';
@@ -28,6 +30,7 @@ import { NavigationProvider, useNavigation } from './context/NavigationContext';
 
 function AppContent() {
   const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState(() => localStorage.getItem('money_tracker_app_view') || 'normal');
 
@@ -53,8 +56,10 @@ function AppContent() {
         const data = await authAPI.getMe();
         setUser(data.user);
         navigateTo('home');
-        setLoading(false);
-        checkAndRunScheduledBackup();
+        setAuthReady(true);
+        setTimeout(() => {
+          checkAndRunScheduledBackup();
+        }, 2000);
         return;
       } catch (err) {
         localStorage.removeItem('money_tracker_token');
@@ -63,13 +68,15 @@ function AppContent() {
 
     setUser(null);
     setCurrentScreen('login');
-    setLoading(false);
+    setAuthReady(true);
   };
 
   const handleLoginSuccess = (userData) => {
     setUser(userData);
     navigateTo('home');
-    checkAndRunScheduledBackup();
+    setTimeout(() => {
+      checkAndRunScheduledBackup();
+    }, 2000);
   };
 
   const handleUpdateUser = (updatedFields) => {
@@ -84,7 +91,7 @@ function AppContent() {
   };
 
   if (loading) {
-    return <SplashScreen />;
+    return <SplashScreen isReady={authReady} onFinish={() => setLoading(false)} />;
   }
 
   const isMainTabScreen = user && ['home', 'transactions', 'banks', 'history', 'settings'].includes(currentScreen);
@@ -132,7 +139,15 @@ function AppContent() {
             <AddIncomeScreen
               initialDate={screenParams.date}
               editTx={screenParams.editTx}
-              onBack={goBack}
+              onBack={() => {
+                if (screenParams.from) {
+                  navigateTo(screenParams.from);
+                } else if (screenParams.editTx) {
+                  navigateTo('transactions');
+                } else {
+                  goBack();
+                }
+              }}
               onSuccess={() => navigateTo(screenParams.from || 'transactions')}
             />
           )}
@@ -141,7 +156,15 @@ function AppContent() {
             <AddExpenseScreen
               initialDate={screenParams.date}
               editTx={screenParams.editTx}
-              onBack={goBack}
+              onBack={() => {
+                if (screenParams.from) {
+                  navigateTo(screenParams.from);
+                } else if (screenParams.editTx) {
+                  navigateTo('transactions');
+                } else {
+                  goBack();
+                }
+              }}
               onSuccess={() => navigateTo(screenParams.from || 'transactions')}
             />
           )}
@@ -205,8 +228,17 @@ function AppContent() {
               user={user}
             />
           )}
+
+          {currentScreen === 'transaction-summary' && (
+            <TransactionSummaryScreen
+              user={user}
+              onBack={goBack}
+              onNavigate={navigateTo}
+            />
+          )}
         </>
       )}
+      <UpdateModal />
     </div>
   );
 }

@@ -1,0 +1,12 @@
+{
+  "name": "money-tracker",
+  "private": true,
+  "description": "Cashly Money Tracker root proxy scripts",
+  "scripts": {
+    "release": "node scripts/release.cjs",
+    "build:apk": "npm --prefix frontend run build:apk",
+    "build": "npm --prefix frontend run build",
+    "cap:sync": "npm --prefix frontend run cap:sync",
+    "dev": "npm --prefix frontend run dev"
+  }
+}

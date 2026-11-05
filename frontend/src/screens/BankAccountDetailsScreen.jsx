@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Edit2, Trash2, AlertTriangle, X } from 'lucide-react';
+import { ArrowLeft, Edit2, Trash2, AlertTriangle, X, Download, CheckCircle } from 'lucide-react';
 import PageContainer from '../components/PageContainer';
 import { bankAccountsAPI } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useDataCache } from '../context/DataContext';
 import { useRegisterModal } from '../context/NavigationContext';
 import SimpleTransactionSheet from '../components/SimpleTransactionSheet';
+import DownloadStatementDialog from '../components/DownloadStatementDialog';
 
 export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate }) {
   const { t } = useLanguage();
@@ -13,6 +14,10 @@ export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate
   const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Download Statement modal state
+  const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
+  const [statementSuccessToast, setStatementSuccessToast] = useState('');
 
   // Edit / Rename modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -230,9 +235,9 @@ export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate
           gap: '6px',
           background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
           color: '#FFFFFF',
-          borderRadius: '18px',
+          borderRadius: 'var(--radius-xl)',
           marginBottom: '16px',
-          boxShadow: '0 6px 20px rgba(15, 23, 42, 0.2)'
+          boxShadow: 'var(--shadow-float)'
         }}
       >
         <div style={{ fontSize: '13px', fontWeight: '700', opacity: 0.85, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
@@ -290,9 +295,53 @@ export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate
 
       {/* 4. Transactions List */}
       <div style={{ marginBottom: '16px' }}>
-        <h2 style={{ fontSize: '16px', fontWeight: '800', color: '#1E293B', margin: '0 0 12px 0' }}>
-          {account.name} {t('transactions')} ({account.transactions?.length || 0})
-        </h2>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '12px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <h2
+            style={{
+              fontSize: '16px',
+              fontWeight: '800',
+              color: '#1E293B',
+              margin: 0,
+              flex: '1 1 auto',
+              minWidth: '160px'
+            }}
+          >
+            {account.name} {t('transactions')} ({account.transactions?.length || 0})
+          </h2>
+
+          <button
+            type="button"
+            onClick={() => setIsDownloadModalOpen(true)}
+            aria-label={t('downloadBankStatement') || 'Download Bank Statement'}
+            style={{
+              background: '#FFFFFF',
+              border: '1.5px solid #CBD5E1',
+              borderRadius: '10px',
+              padding: '6px 12px',
+              fontSize: '13px',
+              fontWeight: '700',
+              color: '#1E293B',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
+              flexShrink: 0
+            }}
+          >
+            <Download size={14} color="#1E293B" />
+            <span>{t('download') || 'Download'}</span>
+          </button>
+        </div>
 
         {!account.transactions || account.transactions.length === 0 ? (
           <div className="stitch-card" style={{ padding: '30px 20px', textAlign: 'center', color: '#64748B' }}>
@@ -316,7 +365,7 @@ export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   cursor: 'pointer',
-                  borderRadius: '12px'
+                  borderRadius: 'var(--radius-lg)'
                 }}
               >
                 <div>
@@ -460,6 +509,46 @@ export default function BankAccountDetailsScreen({ accountId, onBack, onNavigate
           onSuccess={loadAccountData}
           editTx={selectedTx}
         />
+      )}
+
+      {/* 8. Download Bank Statement Modal */}
+      {isDownloadModalOpen && (
+        <DownloadStatementDialog
+          isOpen={isDownloadModalOpen}
+          onClose={() => setIsDownloadModalOpen(false)}
+          account={account}
+          onSuccessMessage={(msg) => {
+            setStatementSuccessToast(msg);
+            setTimeout(() => setStatementSuccessToast(''), 3500);
+          }}
+        />
+      )}
+
+      {/* Statement Download Success Toast */}
+      {statementSuccessToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '80px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#0F172A',
+            color: '#FFFFFF',
+            padding: '10px 18px',
+            borderRadius: '20px',
+            fontSize: '13px',
+            fontWeight: '600',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.25)',
+            zIndex: 100001,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          <CheckCircle size={16} color="#22C55E" />
+          <span>{statementSuccessToast}</span>
+        </div>
       )}
     </PageContainer>
   );

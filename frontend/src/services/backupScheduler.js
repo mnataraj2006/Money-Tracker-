@@ -8,6 +8,9 @@ import { googleDriveService } from './googleDriveService';
 
 const KEY_FREQUENCY = 'cashly_cloud_backup_frequency'; // 'daily' | 'weekly' | 'manual'
 const KEY_LAST_BACKUP = 'cashly_last_cloud_backup'; // ISO string
+const KEY_LAST_ATTEMPT = 'cashly_last_cloud_backup_attempt'; // timestamp ms
+
+let isBackupRunning = false;
 
 export function getBackupFrequency() {
   return localStorage.getItem(KEY_FREQUENCY) || 'weekly';
@@ -23,6 +26,9 @@ export function getLastBackupTime() {
 
 export function setLastBackupTime(isoString) {
   localStorage.setItem(KEY_LAST_BACKUP, isoString);
+  try {
+    localStorage.removeItem(KEY_LAST_ATTEMPT);
+  } catch (e) {}
 }
 
 /**
@@ -30,6 +36,12 @@ export function setLastBackupTime(isoString) {
  * @param {string|null} explicitToken - optional pre-authorized token
  */
 export async function performCloudBackup(explicitToken = null) {
+  if (isBackupRunning) {
+    console.info('[BackupScheduler] Cloud backup already in progress.');
+    return { success: false, reason: 'ALREADY_RUNNING' };
+  }
+
+  isBackupRunning = true;
   try {
     const token = explicitToken || await googleDriveService.ensureValidToken(false);
     const backupData = await settingsAPI.exportBackup();
@@ -48,6 +60,8 @@ export async function performCloudBackup(explicitToken = null) {
       await settingsAPI.recordDriveBackup({ status: 'FAILED' });
     } catch (e) {}
     throw err;
+  } finally {
+    isBackupRunning = false;
   }
 }
 
@@ -56,6 +70,10 @@ export async function performCloudBackup(explicitToken = null) {
  */
 export async function checkAndRunScheduledBackup() {
   try {
+    if (isBackupRunning) {
+      return;
+    }
+
     // Only attempt background backups if Google Drive is already connected
     if (!googleDriveService.isConnected()) {
       return;
@@ -74,27 +92,46 @@ export async function checkAndRunScheduledBackup() {
       isDue = true;
     } else {
       const lastTime = new Date(lastBackupStr).getTime();
-      const diffMs = now - lastTime;
-
-      if (frequency === 'daily' && diffMs >= 24 * 60 * 60 * 1000) {
+      if (isNaN(lastTime)) {
         isDue = true;
-      } else if (frequency === 'weekly' && diffMs >= 7 * 24 * 60 * 60 * 1000) {
-        isDue = true;
+      } else {
+        const diffMs = now - lastTime;
+        if (frequency === 'daily' && diffMs >= 24 * 60 * 60 * 1000) {
+          isDue = true;
+        } else if (frequency === 'weekly' && diffMs >= 7 * 24 * 60 * 60 * 1000) {
+          isDue = true;
+        }
       }
     }
 
-    if (isDue) {
-      console.log(`[BackupScheduler] Triggering scheduled ${frequency} cloud backup...`);
-      performCloudBackup()
-        .then(() => console.log('[BackupScheduler] Scheduled cloud backup finished successfully!'))
-        .catch(err => {
-          if (err?.code === 'GOOGLE_DRIVE_REAUTH_REQUIRED') {
-            console.info('[BackupScheduler] Background backup skipped - Google Drive re-authentication required.');
-          } else {
-            console.warn('[BackupScheduler] Scheduled backup deferred:', err.message);
-          }
-        });
+    if (!isDue) {
+      return;
     }
+
+    // Throttle failed/deferred background checks to once per 12 hours
+    const lastAttemptStr = localStorage.getItem(KEY_LAST_ATTEMPT);
+    if (lastAttemptStr) {
+      const lastAttemptMs = Number(lastAttemptStr);
+      if (!isNaN(lastAttemptMs) && (now - lastAttemptMs) < 12 * 60 * 60 * 1000) {
+        return;
+      }
+    }
+
+    // Mark attempt timestamp so we don't spam on every app launch if token requires reauth
+    try {
+      localStorage.setItem(KEY_LAST_ATTEMPT, String(now));
+    } catch (e) {}
+
+    console.log(`[BackupScheduler] Triggering scheduled ${frequency} cloud backup...`);
+    performCloudBackup()
+      .then(() => console.log('[BackupScheduler] Scheduled cloud backup finished successfully!'))
+      .catch(err => {
+        if (err?.code === 'GOOGLE_DRIVE_REAUTH_REQUIRED') {
+          console.info('[BackupScheduler] Background backup skipped - Google Drive re-authentication required.');
+        } else {
+          console.warn('[BackupScheduler] Scheduled backup deferred:', err?.message || err);
+        }
+      });
   } catch (e) {
     console.warn('[BackupScheduler] Check failed:', e);
   }

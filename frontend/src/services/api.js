@@ -110,3 +110,8 @@ export const settingsAPI = {
   disconnectDrive: () => request('/settings/drive-disconnect', { method: 'POST' }),
   updateDriveFrequency: (frequency) => request('/settings/drive-frequency', { method: 'PUT', body: JSON.stringify({ frequency }) })
 };
+
+// APP UPDATE API
+export const appUpdateAPI = {
+  getLatestVersion: () => request('/app-update')
+};

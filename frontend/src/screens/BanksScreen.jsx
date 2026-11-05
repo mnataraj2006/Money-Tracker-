@@ -157,7 +157,7 @@ export default function BanksScreen({ user, onNavigate }) {
           display: 'flex',
           flexDirection: 'column',
           gap: '6px',
-          borderRadius: '16px',
+          borderRadius: 'var(--radius-xl)',
           marginBottom: '16px'
         }}
       >
@@ -167,10 +167,6 @@ export default function BanksScreen({ user, onNavigate }) {
 
         <div style={{ fontSize: '32px', fontWeight: '800', color: '#FFFFFF', letterSpacing: '-0.5px' }}>
           {loading && bankAccounts.length === 0 ? '...' : formatCurrency(totalBankBalance)}
-        </div>
-
-        <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '2px' }}>
-          {t('sumAcrossAllAccounts') || 'Calculated from all active bank accounts'}
         </div>
       </div>
 
@@ -205,8 +201,8 @@ export default function BanksScreen({ user, onNavigate }) {
               style={{
                 padding: '20px',
                 height: '76px',
-                background: '#FFFFFF',
-                borderRadius: '14px',
+                background: 'var(--bg-card)',
+                borderRadius: 'var(--radius-lg)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '12px'
@@ -281,9 +277,10 @@ export default function BanksScreen({ user, onNavigate }) {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   cursor: 'pointer',
-                  borderRadius: '14px',
-                  border: '1px solid #E2E8F0',
-                  background: '#FFFFFF',
+                  borderRadius: 'var(--radius-lg)',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-card)',
+                  boxShadow: 'var(--shadow-card)',
                   transition: 'all 0.2s ease'
                 }}
               >
@@ -306,9 +303,9 @@ export default function BanksScreen({ user, onNavigate }) {
                       {account.name}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', fontSize: '12px' }}>
-                      {hasCheck ? (
-                        diff === 0 ? (
+                    {hasCheck && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', fontSize: '12px' }}>
+                        {diff === 0 ? (
                           <span style={{ color: '#16A34A', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
                             <ShieldCheck size={13} /> {t('verified') || 'Verified'} {checkDateStr && `(${checkDateStr})`}
                           </span>
@@ -320,13 +317,9 @@ export default function BanksScreen({ user, onNavigate }) {
                           <span style={{ color: '#DC2626', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
                             <AlertCircle size={13} /> -{formatCurrency(diff)} {t('short') || 'Short'}
                           </span>
-                        )
-                      ) : (
-                        <span style={{ color: '#94A3B8', fontWeight: '600' }}>
-                          {t('notVerifiedYet') || 'Not verified yet'}
-                        </span>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

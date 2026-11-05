@@ -206,7 +206,7 @@ export default function TransactionDetailsScreen({ txId, onBack, onNavigate }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
         <button
           className="btn-primary-navy"
-          onClick={() => onNavigate(tx.type === 'INCOME' ? 'add-income' : 'add-expense', { editTx: tx })}
+          onClick={() => onNavigate(tx.type === 'INCOME' ? 'add-income' : 'add-expense', { editTx: tx, from: 'transactions' })}
         >
           <Edit size={18} /> {t('editTransaction')}
         </button>

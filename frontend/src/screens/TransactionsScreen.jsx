@@ -1,12 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Search, ShoppingBag, Coffee, Utensils, Briefcase, CreditCard, Calendar, X, Filter, ArrowDownToLine, Star } from 'lucide-react';
+import { Search, Briefcase, CreditCard, Calendar, X, ArrowDownToLine, Star, Calculator, ChevronRight } from 'lucide-react';
 import { transactionsAPI } from '../services/api';
 import { useDataCache } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import PageContainer from '../components/PageContainer';
+import {
+  normalizeToIsoDate,
+  getTodayDateStr,
+  getYesterdayDateStr
+} from '../utils/dateUtils';
 
 export default function TransactionsScreen({ onNavigate, user }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { cache, updateCache } = useDataCache();
   const [transactions, setTransactions] = useState(cache.transactions || []);
   const [search, setSearch] = useState('');
@@ -28,17 +33,16 @@ export default function TransactionsScreen({ onNavigate, user }) {
       if (typeFilter !== 'ALL') params.type = typeFilter;
       if (search.trim()) params.search = search.trim();
 
-      // Apply date filters
-      const todayStr = new Date().toISOString().split('T')[0];
+      // Apply date filters with local calendar dates
+      const todayStr = getTodayDateStr();
       if (dateFilterMode === 'TODAY') {
         params.date = todayStr;
       } else if (dateFilterMode === 'YESTERDAY') {
-        const yesterday = new Date(Date.now() - 86400000);
-        params.date = yesterday.toISOString().split('T')[0];
+        params.date = getYesterdayDateStr();
       } else if (dateFilterMode === 'THIS_MONTH') {
         params.month = todayStr.substring(0, 7);
       } else if (dateFilterMode === 'CUSTOM' && customDate) {
-        params.date = customDate;
+        params.date = normalizeToIsoDate(customDate) || customDate;
       }
 
       const data = await transactionsAPI.getAll(params);
@@ -314,6 +318,46 @@ export default function TransactionsScreen({ onNavigate, user }) {
           <span>Filtered: {activeDateLabel}</span>
         </div>
       )}
+
+      {/* Compact Transaction Summary Action Row */}
+      <button
+        type="button"
+        onClick={() => onNavigate('transaction-summary')}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          width: '100%',
+          padding: '11px 14px',
+          backgroundColor: 'var(--bg-card)',
+          borderRadius: '12px',
+          border: '1px solid var(--border-color)',
+          boxShadow: 'var(--shadow-sm)',
+          cursor: 'pointer',
+          textAlign: 'left',
+          minHeight: '44px',
+          boxSizing: 'border-box'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '7px',
+            backgroundColor: '#EEF2FF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0
+          }}>
+            <Calculator size={16} color="var(--navy-primary)" />
+          </div>
+          <span style={{ fontSize: '14px', fontWeight: '700', color: 'var(--navy-primary)' }}>
+            {t('transactionSummary')}
+          </span>
+        </div>
+        <ChevronRight size={18} color="var(--text-secondary)" />
+      </button>
 
       {/* Grouped Transaction Lists */}
       {loading ? (

@@ -6,6 +6,7 @@
 
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
+import { initGoogleAuth } from './googleAuth';
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '760935628306-adaehnvi7ktav0u2hsq0kr0mt4fheife.apps.googleusercontent.com';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
@@ -115,7 +116,27 @@ class GoogleDriveService {
 
     // 1. Native Capacitor / Android Flow
     if (Capacitor.isNativePlatform()) {
+      if (!interactive) {
+        // Silent background check only — NEVER trigger interactive UI or intents
+        try {
+          await initGoogleAuth();
+          const refreshed = await GoogleAuth.refresh();
+          const token = refreshed?.accessToken;
+          if (token) {
+            this._saveToStorage(token, 3600, emailHint);
+            return token;
+          }
+        } catch (silentErr) {
+          console.info('[GoogleDriveService] Native silent refresh skipped or unavailable:', silentErr?.message);
+        }
+        const reauthErr = new Error('Google Drive authorization expired or requires re-authentication.');
+        reauthErr.code = 'GOOGLE_DRIVE_REAUTH_REQUIRED';
+        throw reauthErr;
+      }
+
+      // Interactive Flow (User explicitly clicked Connect/Backup in Settings):
       try {
+        await initGoogleAuth();
         const user = await GoogleAuth.signIn();
         const token = user?.authentication?.accessToken || user?.accessToken;
         const email = user?.email || emailHint;

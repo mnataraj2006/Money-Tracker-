@@ -8,6 +8,7 @@ import PageContainer from '../components/PageContainer';
 import VoiceEntryModal from '../components/VoiceEntryModal';
 import SimpleTransactionSheet from '../components/SimpleTransactionSheet';
 import TodayTransactionsSheet from '../components/TodayTransactionsSheet';
+import AnimatedCurrency from '../components/AnimatedCurrency';
 
 export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
   const { t, language } = useLanguage();
@@ -263,6 +264,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
             }}
             style={{
               padding: '16px',
+              minHeight: '84px',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
@@ -275,7 +277,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
               <ArrowDown size={14} /> {t('income')}
             </div>
             <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--green-income)', letterSpacing: '-0.3px' }}>
-              {formatCurrency(data?.todayIncome)}
+              <AnimatedCurrency value={data?.todayIncome} id="home-today-income" />
             </div>
           </div>
 
@@ -288,6 +290,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
             }}
             style={{
               padding: '16px',
+              minHeight: '84px',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
@@ -300,7 +303,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
               <ArrowUp size={14} /> {t('expense')}
             </div>
             <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--red-expense)', letterSpacing: '-0.3px' }}>
-              {formatCurrency(data?.todayExpense)}
+              <AnimatedCurrency value={data?.todayExpense} id="home-today-expense" />
             </div>
           </div>
         </div>
@@ -317,13 +320,19 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '13px', opacity: 0.85, fontWeight: '600' }}>Expected Cash</span>
-              <span style={{ fontSize: '18px', fontWeight: '800', color: '#FFFFFF' }}>{formatCurrency(expectedCash)}</span>
+              <span style={{ fontSize: '18px', fontWeight: '800', color: '#FFFFFF' }}>
+                <AnimatedCurrency value={expectedCash} id="home-expected-cash" />
+              </span>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '13px', opacity: 0.85, fontWeight: '600' }}>Physical Cash</span>
               <span style={{ fontSize: '18px', fontWeight: '800', color: hasCounted ? '#FFFFFF' : '#CBD5E1' }}>
-                {hasCounted ? formatCurrency(physicalCash) : 'Not counted'}
+                {hasCounted ? (
+                  <AnimatedCurrency value={physicalCash} id="home-physical-cash" />
+                ) : (
+                  'Not counted'
+                )}
               </span>
             </div>
 
@@ -332,14 +341,14 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px', borderTop: '1px dashed rgba(255,255,255,0.2)' }}>
                 <span style={{ fontSize: '13px', opacity: 0.85, fontWeight: '600' }}>Difference</span>
                 <span style={{ fontSize: '16px', fontWeight: '800', color: difference < 0 ? '#FCA5A5' : '#FDE047' }}>
-                  {difference > 0 ? '+' : '-'}{formatCurrency(difference)}
+                  {difference > 0 ? '+' : '-'}<AnimatedCurrency value={Math.abs(difference)} id="home-difference" />
                 </span>
               </div>
             )}
           </div>
 
           {/* Tally Status Badge & Guidance Footer */}
-          <div style={{ paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.15)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div className="badge-pill" style={{ padding: '6px 12px', fontSize: '12px', fontWeight: '700', borderRadius: '20px', ...tallyInfo.badgeStyle }}>
               {tallyInfo.badgeText}
             </div>
@@ -460,9 +469,9 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
           /* Simple Passbook Mode Transactions Area */
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {/* INCOME CARD */}
-            <div className="stitch-card" style={{ padding: 0, overflow: 'hidden', border: '1px solid #C8E6C9' }}>
+            <div className="stitch-card" style={{ padding: 0, overflow: 'hidden', border: '1px solid #BBF7D0' }}>
               <div style={{
-                background: '#DCFCE7',
+                background: '#F0FDF4',
                 padding: '12px 16px',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -473,7 +482,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
                   {t('income').toUpperCase()}
                 </span>
                 <span style={{ fontSize: '14px', fontWeight: '800', color: '#16A34A' }}>
-                  {t('totalIncome')} {formatCurrency(data?.todayIncome)}
+                  {t('totalIncome')} <AnimatedCurrency value={data?.todayIncome} id="home-simple-today-income" />
                 </span>
               </div>
 
@@ -532,7 +541,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
                     background: '#FFFFFF',
                     color: '#16A34A',
                     border: '1.5px solid #16A34A',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-md)',
                     fontSize: '14px',
                     fontWeight: '700',
                     display: 'flex',
@@ -549,20 +558,20 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
             </div>
 
             {/* EXPENSE CARD */}
-            <div className="stitch-card" style={{ padding: 0, overflow: 'hidden', border: '1px solid #FECDD3' }}>
+            <div className="stitch-card" style={{ padding: 0, overflow: 'hidden', border: '1px solid #FECACA' }}>
               <div style={{
-                background: '#FEE2E2',
+                background: '#FEF2F2',
                 padding: '12px 16px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                borderBottom: '1px solid #FCA5A5'
+                borderBottom: '1px solid #FECACA'
               }}>
                 <span style={{ fontSize: '13px', fontWeight: '800', color: '#DC2626', letterSpacing: '0.5px' }}>
                   {t('expense').toUpperCase()}
                 </span>
                 <span style={{ fontSize: '14px', fontWeight: '800', color: '#DC2626' }}>
-                  {t('totalExpense')} {formatCurrency(data?.todayExpense)}
+                  {t('totalExpense')} <AnimatedCurrency value={data?.todayExpense} id="home-simple-today-expense" />
                 </span>
               </div>
 
@@ -621,7 +630,7 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
                     background: '#FFFFFF',
                     color: '#DC2626',
                     border: '1.5px solid #DC2626',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-md)',
                     fontSize: '14px',
                     fontWeight: '700',
                     display: 'flex',

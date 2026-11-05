@@ -23,14 +23,16 @@ const env = {
 };
 
 console.log('🚀 Step 1: Building web assets with Vite...');
-execSync('npm run build', { cwd: frontendDir, stdio: 'inherit', env });
+const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+execSync(`${npmCmd} run build`, { cwd: frontendDir, stdio: 'inherit', env, shell: true });
 
 console.log('🔄 Step 2: Syncing Capacitor Android...');
-execSync('npx cap sync android', { cwd: frontendDir, stdio: 'inherit', env });
+execSync(`${npxCmd} cap sync android`, { cwd: frontendDir, stdio: 'inherit', env, shell: true });
 
 console.log('📱 Step 3: Compiling Android Release APK with Gradle...');
-const gradlewCmd = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
-execSync(`${gradlewCmd} assembleRelease assembleDebug`, { cwd: androidDir, stdio: 'inherit', env });
+const gradlewCmd = process.platform === 'win32' ? `"${path.join(androidDir, 'gradlew.bat')}"` : './gradlew';
+execSync(`${gradlewCmd} assembleRelease`, { cwd: androidDir, stdio: 'inherit', env, shell: true });
 
 // Source and destination paths
 const releaseOutputDir = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release');
