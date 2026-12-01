@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useDataCache } from '../context/DataContext';
 import { useRegisterModal } from '../context/NavigationContext';
 import TransactionNameAutocomplete from './TransactionNameAutocomplete';
+import CalculatorAmountInput from './CalculatorAmountInput';
 
 export default function SimpleTransactionSheet({
   isOpen,
@@ -35,6 +36,7 @@ export default function SimpleTransactionSheet({
   const [errorMsg, setErrorMsg] = useState('');
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [showConfirmDiscard, setShowConfirmDiscard] = useState(false);
+  const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
 
   // Initial snapshot to detect unsaved changes
   const initialValuesRef = useRef(null);
@@ -120,6 +122,7 @@ export default function SimpleTransactionSheet({
       setErrorMsg('');
       setShowConfirmDelete(false);
       setShowConfirmDiscard(false);
+      setIsCalculatorOpen(false);
     }
   }, [isOpen, editTx, presetType, presetName, presetAmount, presetNote, initialDate]);
 
@@ -138,6 +141,10 @@ export default function SimpleTransactionSheet({
   const handleDismiss = () => {
     if (showConfirmDiscard) {
       setShowConfirmDiscard(false);
+      return true;
+    }
+    if (isCalculatorOpen) {
+      setIsCalculatorOpen(false);
       return true;
     }
     if (showAddBankModal) {
@@ -439,28 +446,15 @@ export default function SimpleTransactionSheet({
               <label className="sheet-field-label" style={{ fontSize: '14px', fontWeight: '700', color: '#1E293B' }}>
                 {type === 'CASH_WITHDRAWAL' ? '1' : '2'} &nbsp; {t('amount')}
               </label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <span style={{ position: 'absolute', left: '16px', fontSize: '24px', fontWeight: '800', color: '#1E293B' }}>₹</span>
-                <input
-                  type="number"
-                  step="any"
-                  className="sheet-input amount"
-                  placeholder="0.00"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '14px 16px 14px 40px',
-                    fontSize: '24px',
-                    fontWeight: '800',
-                    borderRadius: '10px',
-                    border: '1.5px solid #CBD5E1',
-                    outline: 'none',
-                    background: '#FAFAFA'
-                  }}
-                  required
-                />
-              </div>
+              <CalculatorAmountInput
+                value={amount}
+                onChange={setAmount}
+                isOpen={isCalculatorOpen}
+                onOpen={() => setIsCalculatorOpen(true)}
+                onClose={() => setIsCalculatorOpen(false)}
+                accentColor={type === 'INCOME' ? '#16A34A' : type === 'EXPENSE' ? '#DC2626' : '#16247B'}
+                placeholder="0"
+              />
             </div>
 
             {/* 3. Description Field (Optional) */}
