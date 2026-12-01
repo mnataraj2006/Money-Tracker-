@@ -11,6 +11,12 @@ export function DataProvider({ children }) {
     historyByMonth: {}
   });
 
+  const [historyUiState, setHistoryUiState] = useState({
+    currentMonth: null,
+    filterType: 'ALL',
+    filterPayment: 'ALL',
+  });
+
   const updateCache = (key, value) => {
     setCache(prev => ({ ...prev, [key]: value }));
   };
@@ -26,7 +32,7 @@ export function DataProvider({ children }) {
   };
 
   return (
-    <DataContext.Provider value={{ cache, updateCache, clearCache }}>
+    <DataContext.Provider value={{ cache, updateCache, clearCache, historyUiState, setHistoryUiState }}>
       {children}
     </DataContext.Provider>
   );
@@ -35,7 +41,13 @@ export function DataProvider({ children }) {
 export function useDataCache() {
   const context = useContext(DataContext);
   if (!context) {
-    return { cache: {}, updateCache: () => {}, clearCache: () => {} };
+    return {
+      cache: {},
+      updateCache: () => {},
+      clearCache: () => {},
+      historyUiState: { currentMonth: null, filterType: 'ALL', filterPayment: 'ALL' },
+      setHistoryUiState: () => {},
+    };
   }
   return context;
 }

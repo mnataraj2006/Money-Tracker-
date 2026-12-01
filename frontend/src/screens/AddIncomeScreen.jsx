@@ -3,7 +3,7 @@ import { ArrowLeft, Save, Mic, X, AlertTriangle } from 'lucide-react';
 import { transactionsAPI, bankAccountsAPI } from '../services/api';
 import { useDataCache } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
-import { useRegisterModal } from '../context/NavigationContext';
+import { useTransactionFormClose } from '../utils/useTransactionFormClose';
 import VoiceEntryModal from '../components/VoiceEntryModal';
 import TransactionNameAutocomplete from '../components/TransactionNameAutocomplete';
 
@@ -18,26 +18,29 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
   const { clearCache } = useDataCache();
   const { t } = useLanguage();
 
+  const defaultDate = editTx
+    ? (editTx.date ? editTx.date.split('T')[0] : '')
+    : (initialDate || new Date().toISOString().split('T')[0]);
+
   const [amount, setAmount] = useState(editTx ? editTx.amount : '');
   const [name, setName] = useState(editTx ? (editTx.transactionName || editTx.name || '') : '');
   const [paymentMethod, setPaymentMethod] = useState(editTx ? normalizePaymentMethod(editTx.paymentMethod) : 'CASH');
   const [accountId, setAccountId] = useState(editTx?.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : '');
   const [bankAccounts, setBankAccounts] = useState([]);
-  const [date, setDate] = useState(editTx ? editTx.date : (initialDate || new Date().toISOString().split('T')[0]));
+  const [date, setDate] = useState(defaultDate);
   const [note, setNote] = useState(editTx ? (editTx.description === 'string' ? '' : (editTx.description || '')) : '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
 
   // Unsaved changes tracking
-  const [showConfirmDiscard, setShowConfirmDiscard] = useState(false);
   const initialValuesRef = useRef({
     name: editTx ? (editTx.transactionName || editTx.name || '').trim() : '',
     amount: editTx ? String(editTx.amount || '').trim() : '',
     note: editTx ? (editTx.description === 'string' ? '' : (editTx.description || '')).trim() : '',
     paymentMethod: editTx ? normalizePaymentMethod(editTx.paymentMethod) : 'CASH',
     accountId: editTx?.accountId && editTx.accountId !== 'CASH' ? editTx.accountId : '',
-    date: editTx ? (editTx.date ? editTx.date.split('T')[0] : '') : ''
+    date: defaultDate
   });
 
   // Quick add bank modal
@@ -109,30 +112,33 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
     );
   };
 
-  const handleDismiss = () => {
-    if (showConfirmDiscard) {
-      setShowConfirmDiscard(false);
-      return true;
-    }
-    if (showAddBankModal) {
-      setShowAddBankModal(false);
-      return true;
-    }
-    if (isVoiceModalOpen) {
-      setIsVoiceModalOpen(false);
-      return true;
-    }
-    if (isFormDirty()) {
-      setShowConfirmDiscard(true);
-      return true;
-    }
-    if (onBack) {
-      onBack();
-    }
-    return true;
+  const resetFormState = () => {
+    const freshDate = initialDate || new Date().toISOString().split('T')[0];
+    setAmount('');
+    setName('');
+    setPaymentMethod('CASH');
+    setAccountId('');
+    setDate(freshDate);
+    setNote('');
+    setError('');
+    setShowAddBankModal(false);
+    setIsVoiceModalOpen(false);
   };
 
-  useRegisterModal(true, handleDismiss);
+  const {
+    showConfirmDiscard,
+    requestCloseTransactionForm,
+    confirmDiscardTransactionForm,
+    cancelDiscardTransactionForm,
+  } = useTransactionFormClose({
+    isDirty: isFormDirty,
+    onResetForm: resetFormState,
+    onCloseScreen: onBack,
+    subModals: [
+      { isOpen: showAddBankModal, close: () => setShowAddBankModal(false) },
+      { isOpen: isVoiceModalOpen, close: () => setIsVoiceModalOpen(false) },
+    ],
+  });
 
   const handleQuickAddBank = async (e) => {
     e.preventDefault();
@@ -241,7 +247,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
       {/* 1. Shared Header */}
       <div className="app-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div className="app-header-icon" onClick={handleDismiss} style={{ cursor: 'pointer' }}>
+          <div className="app-header-icon" onClick={requestCloseTransactionForm} style={{ cursor: 'pointer' }}>
             <ArrowLeft size={20} />
           </div>
           <span className="app-title-text">{t('income')}</span>
@@ -608,7 +614,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
             zIndex: 100003,
             padding: '20px'
           }}
-          onClick={() => setShowConfirmDiscard(false)}
+          onClick={cancelDiscardTransactionForm}
         >
           <div
             style={{
@@ -632,7 +638,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 type="button"
-                onClick={() => setShowConfirmDiscard(false)}
+                onClick={cancelDiscardTransactionForm}
                 style={{
                   flex: 1,
                   padding: '12px',
@@ -649,10 +655,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setShowConfirmDiscard(false);
-                  if (onBack) onBack();
-                }}
+                onClick={confirmDiscardTransactionForm}
                 style={{
                   flex: 1,
                   padding: '12px',

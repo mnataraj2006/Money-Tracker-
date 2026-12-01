@@ -28,7 +28,7 @@ import PageContainer from '../components/PageContainer';
 
 export default function HistoryScreen({ user, onNavigate }) {
   const { t, language } = useLanguage();
-  const { cache, updateCache } = useDataCache();
+  const { cache, updateCache, historyUiState, setHistoryUiState } = useDataCache();
 
   const getCurrentMonthStr = () => {
     const d = new Date();
@@ -37,7 +37,7 @@ export default function HistoryScreen({ user, onNavigate }) {
     return `${y}-${m}`;
   };
 
-  const [currentMonth, setCurrentMonth] = useState(getCurrentMonthStr);
+  const [currentMonth, setCurrentMonth] = useState(() => historyUiState?.currentMonth || getCurrentMonthStr());
   
   const monthCache = cache.historyByMonth?.[currentMonth];
   const [history, setHistory] = useState(monthCache?.history || []);
@@ -51,8 +51,17 @@ export default function HistoryScreen({ user, onNavigate }) {
 
   // Filter Modal State
   const [showFilterModal, setShowFilterModal] = useState(false);
-  const [filterType, setFilterType] = useState('ALL'); // ALL, INCOME, EXPENSE
-  const [filterPayment, setFilterPayment] = useState('ALL'); // ALL, CASH, UPI, BANK, CARD
+  const [filterType, setFilterType] = useState(() => historyUiState?.filterType || 'ALL'); // ALL, INCOME, EXPENSE
+  const [filterPayment, setFilterPayment] = useState(() => historyUiState?.filterPayment || 'ALL'); // ALL, CASH, UPI, BANK, CARD
+
+  useEffect(() => {
+    setHistoryUiState((prev) => ({
+      ...prev,
+      currentMonth,
+      filterType,
+      filterPayment,
+    }));
+  }, [currentMonth, filterType, filterPayment, setHistoryUiState]);
 
   useEffect(() => {
     const cached = cache.historyByMonth?.[currentMonth];

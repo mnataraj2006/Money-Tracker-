@@ -145,7 +145,7 @@ function AppContent() {
                 } else if (screenParams.editTx) {
                   navigateTo('transactions');
                 } else {
-                  goBack();
+                  goBack({ bypassModals: true });
                 }
               }}
               onSuccess={() => navigateTo(screenParams.from || 'transactions')}
@@ -162,7 +162,7 @@ function AppContent() {
                 } else if (screenParams.editTx) {
                   navigateTo('transactions');
                 } else {
-                  goBack();
+                  goBack({ bypassModals: true });
                 }
               }}
               onSuccess={() => navigateTo(screenParams.from || 'transactions')}

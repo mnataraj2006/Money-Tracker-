@@ -87,9 +87,11 @@ export function NavigationProvider({ children }) {
   }, [navigateTo]);
 
   // Centralized Back Navigation Logic
-  const goBack = useCallback(() => {
+  const goBack = useCallback((options = {}) => {
+    const { bypassModals = false } = options;
+
     // PRIORITY 1: Check if any modal / bottom sheet / overlay is open
-    if (modalStackRef.current.length > 0) {
+    if (!bypassModals && modalStackRef.current.length > 0) {
       const topModal = modalStackRef.current[modalStackRef.current.length - 1];
       if (topModal && typeof topModal.handler === 'function') {
         const handled = topModal.handler();
