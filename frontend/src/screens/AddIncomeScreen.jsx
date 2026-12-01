@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTransactionFormClose } from '../utils/useTransactionFormClose';
 import VoiceEntryModal from '../components/VoiceEntryModal';
 import TransactionNameAutocomplete from '../components/TransactionNameAutocomplete';
+import CalculatorAmountInput from '../components/CalculatorAmountInput';
 
 const normalizePaymentMethod = (pm) => {
   if (!pm) return 'CASH';
@@ -32,6 +33,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
+  const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
 
   // Unsaved changes tracking
   const initialValuesRef = useRef({
@@ -123,6 +125,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
     setError('');
     setShowAddBankModal(false);
     setIsVoiceModalOpen(false);
+    setIsCalculatorOpen(false);
   };
 
   const {
@@ -135,6 +138,7 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
     onResetForm: resetFormState,
     onCloseScreen: onBack,
     subModals: [
+      { isOpen: isCalculatorOpen, close: () => setIsCalculatorOpen(false) },
       { isOpen: showAddBankModal, close: () => setShowAddBankModal(false) },
       { isOpen: isVoiceModalOpen, close: () => setIsVoiceModalOpen(false) },
     ],
@@ -304,14 +308,14 @@ export default function AddIncomeScreen({ onBack, onSuccess, initialDate, editTx
           {/* 2. Amount */}
           <div className="form-group">
             <label className="form-label">{t('amount')} (₹)</label>
-            <input
-              type="number"
-              className="form-input"
+            <CalculatorAmountInput
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0.00"
-              step="any"
-              required
+              onChange={setAmount}
+              isOpen={isCalculatorOpen}
+              onOpen={() => setIsCalculatorOpen(true)}
+              onClose={() => setIsCalculatorOpen(false)}
+              accentColor="#16A34A"
+              placeholder="0"
             />
           </div>
 
