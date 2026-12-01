@@ -90,6 +90,18 @@ function AppContent() {
     setCurrentScreen('login');
   };
 
+  const returnToPreviousScreen = () => {
+    goBack({ bypassModals: true });
+  };
+
+  const handleTransactionSuccess = () => {
+    if (screenParams.from === 'daily-details' || screenParams.from === 'history') {
+      goBack({ bypassModals: true });
+    } else {
+      navigateTo(screenParams.from || 'transactions');
+    }
+  };
+
   if (loading) {
     return <SplashScreen isReady={authReady} onFinish={() => setLoading(false)} />;
   }
@@ -139,16 +151,8 @@ function AppContent() {
             <AddIncomeScreen
               initialDate={screenParams.date}
               editTx={screenParams.editTx}
-              onBack={() => {
-                if (screenParams.from) {
-                  navigateTo(screenParams.from);
-                } else if (screenParams.editTx) {
-                  navigateTo('transactions');
-                } else {
-                  goBack({ bypassModals: true });
-                }
-              }}
-              onSuccess={() => navigateTo(screenParams.from || 'transactions')}
+              onBack={returnToPreviousScreen}
+              onSuccess={handleTransactionSuccess}
             />
           )}
 
@@ -156,16 +160,8 @@ function AppContent() {
             <AddExpenseScreen
               initialDate={screenParams.date}
               editTx={screenParams.editTx}
-              onBack={() => {
-                if (screenParams.from) {
-                  navigateTo(screenParams.from);
-                } else if (screenParams.editTx) {
-                  navigateTo('transactions');
-                } else {
-                  goBack({ bypassModals: true });
-                }
-              }}
-              onSuccess={() => navigateTo(screenParams.from || 'transactions')}
+              onBack={returnToPreviousScreen}
+              onSuccess={handleTransactionSuccess}
             />
           )}
 
