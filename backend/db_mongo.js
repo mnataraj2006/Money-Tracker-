@@ -1,34 +1,24 @@
 const mongoose = require('mongoose');
 
 const LOCAL_MONGODB_URI = 'mongodb://127.0.0.1:27017/money_tracker';
-const ATLAS_MONGODB_URI = 'mongodb+srv://mnataraj2108_db_user:EadQO806Fjthna6U@cluster0.yg26isx.mongodb.net/money_tracker?retryWrites=true&w=majority&appName=Cluster0';
 
 const connectDB = async (uri) => {
-  const targetUri = uri || process.env.MONGODB_URI || LOCAL_MONGODB_URI;
+  const isProduction = process.env.NODE_ENV === 'production';
+  const configuredUri = (uri || process.env.MONGODB_URI || '').trim();
+
+  if (isProduction && !configuredUri) {
+    throw new Error('FATAL: MONGODB_URI environment variable is required in production.');
+  }
+
+  const targetUri = configuredUri || LOCAL_MONGODB_URI;
+  const isLocal = targetUri.includes('127.0.0.1') || targetUri.includes('localhost');
+
   try {
     await mongoose.connect(targetUri, { serverSelectionTimeoutMS: 5000 });
-    console.log(`MongoDB connected successfully! (${targetUri.includes('127.0.0.1') || targetUri.includes('localhost') ? 'Local MongoDB' : 'MongoDB Atlas'})`);
+    console.log(`MongoDB connected successfully! (${isLocal ? 'Local MongoDB' : 'Configured Remote MongoDB'})`);
   } catch (err) {
-    console.warn(`Primary MongoDB connection failed: ${err.message}`);
-    if (!targetUri.includes('127.0.0.1') && !targetUri.includes('localhost')) {
-      console.log(`Attempting fallback to local MongoDB (${LOCAL_MONGODB_URI})...`);
-      try {
-        await mongoose.connect(LOCAL_MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-        console.log('Connected to local MongoDB successfully!');
-        return;
-      } catch (fallbackErr) {
-        console.error('Local MongoDB fallback failed:', fallbackErr.message);
-      }
-    } else {
-      console.log(`Attempting connection to MongoDB Atlas fallback...`);
-      try {
-        await mongoose.connect(ATLAS_MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-        console.log('Connected to MongoDB Atlas successfully!');
-        return;
-      } catch (atlasErr) {
-        console.error('MongoDB Atlas connection failed:', atlasErr.message);
-      }
-    }
+    console.error(`MongoDB connection failed: ${err.message}`);
+    throw err;
   }
 };
 
@@ -88,6 +78,8 @@ const bankAccountSchema = new mongoose.Schema({
   userId: { type: String, required: true, index: true },
   name: { type: String, required: true, trim: true },
   openingBalance: { type: Number, default: 0 },
+  // Internal monotonic lock counter for serializing concurrent bulk withdrawals (hidden from queries)
+  __bulkLockVersion: { type: Number, default: 0, select: false },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });
@@ -156,6 +148,52 @@ const settingsSchema = new mongoose.Schema({
   language: { type: String, default: 'en' }
 });
 
+// Voice Pronunciation Alias Schema (Phase 3 — strictly user-scoped)
+const voiceNameAliasSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  userId: { type: String, required: true, index: true },
+  rawAlias: { type: String, required: true, trim: true },
+  normalizedAlias: { type: String, required: true, trim: true },
+  canonicalName: { type: String, required: true, trim: true },
+  confirmationCount: { type: Number, default: 1, min: 1 },
+  createdAt: { type: Date, default: Date.now },
+  lastConfirmedAt: { type: Date, default: Date.now }
+});
+
+voiceNameAliasSchema.index({ userId: 1, normalizedAlias: 1 }, { unique: true });
+voiceNameAliasSchema.index({ userId: 1, canonicalName: 1 });
+
+// Durable Bulk Save Idempotency Schema (Phase 7 — strictly user-scoped)
+const bulkSaveIdempotencySchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  userId: { type: String, required: true, index: true },
+  idempotencyKey: { type: String, required: true, trim: true },
+  payloadHash: { type: String, required: true },
+  status: { type: String, enum: ['COMMITTED'], default: 'COMMITTED' },
+  transactionCount: { type: Number, required: true, min: 1 },
+  savedTransactionIds: { type: [String], default: [] },
+  earliestDate: { type: String, required: true },
+  financialSummary: { type: mongoose.Schema.Types.Mixed, default: {} },
+  recalculationStatus: { type: String, enum: ['COMPLETE', 'PENDING'], default: 'PENDING' },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+});
+
+bulkSaveIdempotencySchema.index({ userId: 1, idempotencyKey: 1 }, { unique: true });
+
+// Durable Pending Daily Closing Recalculation Marker (Phase 7 + Phase 8 generation/lease hardening)
+const pendingRecalculationSchema = new mongoose.Schema({
+  userId: { type: String, required: true, unique: true },
+  earliestDate: { type: String, required: true },
+  generation: { type: Number, default: 1, min: 1 },
+  processingToken: { type: String, default: null },
+  processingUntil: { type: Date, default: null },
+  status: { type: String, enum: ['PENDING', 'FAILED'], default: 'PENDING' },
+  attempts: { type: Number, default: 0 },
+  lastError: { type: String, default: '' },
+  updatedAt: { type: Date, default: Date.now }
+});
+
 const User = mongoose.model('User', userSchema);
 const Transaction = mongoose.model('Transaction', transactionSchema);
 const BankAccount = mongoose.model('BankAccount', bankAccountSchema);
@@ -163,6 +201,9 @@ const AccountBalanceCheck = mongoose.model('AccountBalanceCheck', accountBalance
 const CashCount = mongoose.model('CashCount', cashCountSchema);
 const DailyClosing = mongoose.model('DailyClosing', dailyClosingSchema);
 const Settings = mongoose.model('Settings', settingsSchema);
+const VoiceNameAlias = mongoose.model('VoiceNameAlias', voiceNameAliasSchema);
+const BulkSaveIdempotency = mongoose.model('BulkSaveIdempotency', bulkSaveIdempotencySchema);
+const PendingRecalculation = mongoose.model('PendingRecalculation', pendingRecalculationSchema);
 
 module.exports = {
   connectDB,
@@ -172,5 +213,8 @@ module.exports = {
   AccountBalanceCheck,
   CashCount,
   DailyClosing,
-  Settings
+  Settings,
+  VoiceNameAlias,
+  BulkSaveIdempotency,
+  PendingRecalculation
 };

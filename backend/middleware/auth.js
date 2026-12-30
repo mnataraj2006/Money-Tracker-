@@ -1,6 +1,26 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'money_tracker_secret_key_2026';
+function resolveJwtSecret() {
+  const configured = (process.env.JWT_SECRET || '').trim();
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  if (configured) {
+    if (isProduction && configured.length < 32) {
+      throw new Error('FATAL: JWT_SECRET must be at least 32 characters in production.');
+    }
+    return configured;
+  }
+
+  if (isProduction) {
+    throw new Error('FATAL: JWT_SECRET environment variable is required in production.');
+  }
+
+  console.warn('[Auth Warning] JWT_SECRET not set; using ephemeral in-memory secret for non-production runtime.');
+  return crypto.randomBytes(48).toString('hex');
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Mic, RefreshCw, X, Save, Plus, AlertCircle, Volume2 } from 'lucide-react';
 import { speechService } from '../services/speechRecognitionService';
@@ -7,17 +7,34 @@ import { transactionsAPI, bankAccountsAPI } from '../services/api';
 import { useDataCache } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRegisterModal } from '../context/NavigationContext';
+import { getTodayDateStr } from '../utils/dateUtils';
 import TransactionNameAutocomplete from './TransactionNameAutocomplete';
+import BulkVoiceRecorderView from './BulkVoiceRecorderView';
 
-export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialType = null }) {
+export default function VoiceEntryModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  initialType = null,
+  initialDate = null,
+  mode = 'single',
+  userId = null
+}) {
   const { clearCache } = useDataCache();
   const { t, language } = useLanguage();
+  const isBulkMode = mode === 'bulk';
+  const bulkDismissRef = useRef(null);
 
-  // Register with modal back stack
-  useRegisterModal(isOpen, () => {
+  // Register stable modal back-stack handler (no churning during timer updates)
+  const handleBackDismiss = useCallback(() => {
+    if (isBulkMode && typeof bulkDismissRef.current === 'function') {
+      return bulkDismissRef.current();
+    }
     onClose();
     return true;
-  });
+  }, [isBulkMode, onClose]);
+
+  useRegisterModal(isOpen, handleBackDismiss);
 
   const [step, setStep] = useState('listening'); // 'listening', 'review'
   const [transcript, setTranscript] = useState('');
@@ -31,7 +48,7 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [accountId, setAccountId] = useState('');
   const [bankAccounts, setBankAccounts] = useState([]);
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(initialDate || getTodayDateStr());
   const [description, setDescription] = useState('');
   const [saveLoading, setSaveLoading] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -51,6 +68,10 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
   const latestTextRef = useRef('');
 
   useEffect(() => {
+    if (isBulkMode) {
+      if (isOpen) speechService.stopListening();
+      return;
+    }
     if (isOpen) {
       loadBankAccounts();
       startVoiceRecognition();
@@ -58,7 +79,7 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
       speechService.stopListening();
       resetState();
     }
-  }, [isOpen]);
+  }, [isOpen, isBulkMode]);
 
   const loadBankAccounts = async () => {
     try {
@@ -80,7 +101,7 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
     setName('');
     setPaymentMethod('CASH');
     setAccountId('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(initialDate || getTodayDateStr());
     setDescription('');
     setSaveLoading(false);
     setSaveError('');
@@ -259,7 +280,7 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
   return createPortal(
     <div
       className="sheet-backdrop"
-      onClick={onClose}
+      onClick={handleBackDismiss}
       style={{
         position: 'fixed',
         top: 0,
@@ -322,54 +343,56 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Voice Language Toggle (Tamil / English) */}
-            <div style={{ display: 'flex', background: '#F1F5F9', borderRadius: '8px', padding: '2px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setVoiceLang('ta-IN');
-                  localStorage.setItem('cashly_voice_lang', 'ta-IN');
-                  if (step === 'listening') startVoiceRecognition('ta-IN');
-                }}
-                style={{
-                  padding: '4px 8px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  backgroundColor: voiceLang.startsWith('ta') ? '#4F46E5' : 'transparent',
-                  color: voiceLang.startsWith('ta') ? '#FFFFFF' : '#64748B'
-                }}
-              >
-                தமிழ்
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setVoiceLang('en-IN');
-                  localStorage.setItem('cashly_voice_lang', 'en-IN');
-                  if (step === 'listening') startVoiceRecognition('en-IN');
-                }}
-                style={{
-                  padding: '4px 8px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  backgroundColor: voiceLang.startsWith('en') ? '#4F46E5' : 'transparent',
-                  color: voiceLang.startsWith('en') ? '#FFFFFF' : '#64748B'
-                }}
-              >
-                English
-              </button>
-            </div>
+            {/* Single-mode Voice Language Toggle (Tamil / English) */}
+            {!isBulkMode && (
+              <div style={{ display: 'flex', background: '#F1F5F9', borderRadius: '8px', padding: '2px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceLang('ta-IN');
+                    localStorage.setItem('cashly_voice_lang', 'ta-IN');
+                    if (step === 'listening') startVoiceRecognition('ta-IN');
+                  }}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    backgroundColor: voiceLang.startsWith('ta') ? '#4F46E5' : 'transparent',
+                    color: voiceLang.startsWith('ta') ? '#FFFFFF' : '#64748B'
+                  }}
+                >
+                  தமிழ்
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceLang('en-IN');
+                    localStorage.setItem('cashly_voice_lang', 'en-IN');
+                    if (step === 'listening') startVoiceRecognition('en-IN');
+                  }}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    backgroundColor: voiceLang.startsWith('en') ? '#4F46E5' : 'transparent',
+                    color: voiceLang.startsWith('en') ? '#FFFFFF' : '#64748B'
+                  }}
+                >
+                  English
+                </button>
+              </div>
+            )}
 
             {/* Close Button */}
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleBackDismiss}
               aria-label="Close"
               style={{
                 background: '#F1F5F9',
@@ -389,8 +412,20 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
           </div>
         </div>
 
-        {/* STEP 1: LISTENING VIEW */}
-        {step === 'listening' && (
+        {/* BULK MODE (HomeScreen only — Phase 4-7 adaptive bulk voice entry) */}
+        {isBulkMode && (
+          <BulkVoiceRecorderView
+            isOpen={isOpen}
+            onClose={onClose}
+            onSuccess={onSuccess}
+            userId={userId}
+            initialDate={initialDate}
+            dismissHandlerRef={bulkDismissRef}
+          />
+        )}
+
+        {/* STEP 1: LISTENING VIEW (Single mode preserved) */}
+        {!isBulkMode && step === 'listening' && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '24px 12px 16px', textAlign: 'center' }}>
             <button
               type="button"
@@ -497,7 +532,7 @@ export default function VoiceEntryModal({ isOpen, onClose, onSuccess, initialTyp
         )}
 
         {/* STEP 2: REVIEW TRANSACTION FORM (Matches Add Transaction structure exactly) */}
-        {step === 'review' && (
+        {!isBulkMode && step === 'review' && (
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', paddingRight: '2px' }}>
             {/* Top Speech Transcript Box */}
             <div

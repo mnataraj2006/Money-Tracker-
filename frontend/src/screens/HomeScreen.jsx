@@ -828,6 +828,8 @@ export default function HomeScreen({ user, onNavigate, viewMode = 'normal' }) {
         isOpen={isVoiceModalOpen}
         onClose={() => setIsVoiceModalOpen(false)}
         onSuccess={loadData}
+        mode="bulk"
+        userId={user?.id}
       />
 
       <SimpleTransactionSheet

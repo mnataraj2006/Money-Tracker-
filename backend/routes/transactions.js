@@ -5,6 +5,22 @@ const { Transaction, BankAccount } = require('../db_mongo');
 const { authenticateToken } = require('../middleware/auth');
 const { recalculateDailyClosingsFrom } = require('./cash');
 const BankAccountService = require('../services/bankAccountService');
+const { toPaise } = require('../utils/financialExtractionUtils');
+const {
+  lockBankAccounts,
+  getAccountBalancePaise,
+  runWithOptionalBankTransaction
+} = require('../services/bankAccountLockService');
+const {
+  BulkSaveError,
+  executeBulkSave,
+  getBulkSaveStatus,
+  processPendingRecalculation
+} = require('../services/bulkTransactionService');
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 // Helper to normalize any date input to canonical YYYY-MM-DD
 function normalizeToIsoDate(val) {
@@ -47,8 +63,8 @@ router.get('/', authenticateToken, async (req, res) => {
       query.date = {};
       if (normFrom) query.date.$gte = normFrom;
       if (normTo) query.date.$lte = normTo;
-    } else if (month) {
-      query.date = { $regex: `^${month}` };
+    } else if (month && /^\d{4}-\d{2}$/.test(String(month).trim())) {
+      query.date = { $regex: `^${escapeRegex(String(month).trim())}` };
     }
 
     if (type && ['INCOME', 'EXPENSE', 'CASH_WITHDRAWAL'].includes(type)) {
@@ -64,7 +80,7 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 
     if (search) {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(escapeRegex(String(search).slice(0, 100)), 'i');
       query.$or = [
         { transactionName: searchRegex },
         { name: searchRegex },
@@ -100,6 +116,72 @@ router.get('/', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Error fetching transactions:', err);
     return res.status(500).json({ error: 'Failed to fetch transactions' });
+  }
+});
+
+// BULK SAVE TRANSACTIONS (Phase 7 — Atomic, Idempotent, Strictly Validated)
+// Registered BEFORE /:id routes so paths never collide.
+router.post('/bulk', authenticateToken, async (req, res) => {
+  const userId = req.user && req.user.userId;
+  const headerKey = req.headers['idempotency-key'];
+  const idempotencyKey = (req.body && req.body.idempotencyKey) || (typeof headerKey === 'string' ? headerKey : '');
+  const rawTransactions = req.body ? req.body.transactions : undefined;
+
+  try {
+    const result = await executeBulkSave({
+      userId,
+      idempotencyKey,
+      rawTransactions
+    });
+    return res.status(result.replayed ? 200 : 201).json(result);
+  } catch (err) {
+    if (err instanceof BulkSaveError) {
+      return res.status(err.statusCode).json({
+        error: err.message,
+        code: err.code,
+        ...(err.details ? { details: err.details } : {})
+      });
+    }
+    console.error('[Bulk Save Error]', err?.name || 'Error', err?.code || '');
+    return res.status(500).json({
+      error: 'Failed to save transactions atomically.',
+      code: 'INTERNAL_BULK_SAVE_ERROR'
+    });
+  }
+});
+
+// CHECK BULK SAVE STATUS BY IDEMPOTENCY KEY (resolves uncertain commit outcomes safely)
+router.get('/bulk-status/:idempotencyKey', authenticateToken, async (req, res) => {
+  const userId = req.user && req.user.userId;
+  try {
+    const status = await getBulkSaveStatus({
+      userId,
+      idempotencyKey: req.params.idempotencyKey
+    });
+    return res.json(status);
+  } catch (err) {
+    if (err instanceof BulkSaveError) {
+      return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    }
+    return res.status(500).json({ error: 'Failed to check save status.', code: 'STATUS_CHECK_ERROR' });
+  }
+});
+
+// RETRY PENDING DAILY CLOSING RECALCULATION (durable marker recovery)
+router.post('/bulk/retry-recalculation', authenticateToken, async (req, res) => {
+  const userId = req.user && req.user.userId;
+  try {
+    const result = await processPendingRecalculation(userId);
+    return res.json({
+      success: result.status === 'COMPLETE',
+      recalculationStatus: result.status,
+      earliestDate: result.earliestDate || null
+    });
+  } catch {
+    return res.status(500).json({
+      error: 'Failed to recalculate daily closings.',
+      code: 'RECALCULATION_RETRY_FAILED'
+    });
   }
 });
 
@@ -179,21 +261,41 @@ router.post('/', authenticateToken, async (req, res) => {
     : (transactionName !== undefined ? transactionName : (name || '')).trim();
 
   try {
-    const newTx = new Transaction({
-      id: txId,
-      userId,
-      type,
-      amount: numericAmount,
-      transactionName: cleanName,
-      name: cleanName,
-      category: type === 'CASH_WITHDRAWAL' ? '' : (category || '').trim(),
-      paymentMethod: type === 'CASH_WITHDRAWAL' ? 'BANK' : paymentMethod,
-      accountId: targetAccountId,
-      description: cleanDescription,
-      date: txDate
+    const newTx = await runWithOptionalBankTransaction(async (session) => {
+      // Acquire shared BankAccount lock so concurrent bulk-vs-single & single-vs-single
+      // writes cannot overspend the same account (Phase 8 concurrency safeguard).
+      if (targetAccountId && targetAccountId !== 'CASH') {
+        const lockedMap = await lockBankAccounts({ userId, accountIds: [targetAccountId], session });
+        if (type === 'CASH_WITHDRAWAL') {
+          const acc = lockedMap.get(targetAccountId);
+          const balancePaise = await getAccountBalancePaise({ userId, account: acc, session });
+          const reqPaise = toPaise(numericAmount);
+          if (reqPaise !== null && reqPaise > balancePaise) {
+            const err = new Error('Insufficient bank balance');
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      }
+
+      const txDoc = new Transaction({
+        id: txId,
+        userId,
+        type,
+        amount: numericAmount,
+        transactionName: cleanName,
+        name: cleanName,
+        category: type === 'CASH_WITHDRAWAL' ? '' : (category || '').trim(),
+        paymentMethod: type === 'CASH_WITHDRAWAL' ? 'BANK' : paymentMethod,
+        accountId: targetAccountId,
+        description: cleanDescription,
+        date: txDate
+      });
+
+      await txDoc.save(session ? { session } : undefined);
+      return txDoc;
     });
 
-    await newTx.save();
     recalculateDailyClosingsFrom(userId, txDate).catch(err => console.error('Background closing recalculation error:', err));
 
     return res.json({
@@ -201,6 +303,9 @@ router.post('/', authenticateToken, async (req, res) => {
       transaction: newTx
     });
   } catch (err) {
+    if (err && err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
     console.error('Error saving transaction:', err);
     return res.status(500).json({ error: 'Failed to create transaction' });
   }
@@ -293,17 +398,42 @@ router.put('/:id', authenticateToken, async (req, res) => {
     }
 
     existing.updatedAt = new Date();
-    await existing.save();
+    const accountsToLock = [oldAccountId, existing.accountId].filter((a) => a && a !== 'CASH');
+    const savedTx = await runWithOptionalBankTransaction(async (session) => {
+      if (accountsToLock.length > 0) {
+        const lockedMap = await lockBankAccounts({ userId, accountIds: accountsToLock, session });
+        if (effectiveType === 'CASH_WITHDRAWAL' && existing.accountId && existing.accountId !== 'CASH') {
+          const acc = lockedMap.get(existing.accountId);
+          const balancePaise = await getAccountBalancePaise({ userId, account: acc, session });
+          const oldImpactPaise =
+            oldAccountId === existing.accountId
+              ? (toPaise(oldAmount) || 0) * (existing.type === 'INCOME' ? -1 : 1)
+              : 0;
+          const availablePaise = balancePaise + oldImpactPaise;
+          const reqPaise = toPaise(existing.amount);
+          if (reqPaise !== null && reqPaise > availablePaise) {
+            const err = new Error('Insufficient bank balance');
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      }
+      await existing.save(session ? { session } : undefined);
+      return existing;
+    });
 
-    const minDate = oldDate < existing.date ? oldDate : existing.date;
+    const minDate = oldDate < savedTx.date ? oldDate : savedTx.date;
     recalculateDailyClosingsFrom(userId, minDate).catch(err => console.error('Background closing recalculation error:', err));
 
     return res.json({
       message: 'Transaction updated successfully',
-      transaction: existing
+      transaction: savedTx
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to update transaction' });
+    if (err && err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
+    return res.status(500).json({ error: 'Failed to update transaction' });
   }
 });
 
@@ -313,7 +443,14 @@ router.delete('/:id', authenticateToken, async (req, res) => {
   const { id } = req.params;
 
   try {
-    const deleted = await Transaction.findOneAndDelete({ id, userId });
+    const deleted = await runWithOptionalBankTransaction(async (session) => {
+      const existing = await Transaction.findOne({ id, userId }).session(session || null);
+      if (!existing) return null;
+      if (existing.accountId && existing.accountId !== 'CASH') {
+        await lockBankAccounts({ userId, accountIds: [existing.accountId], session });
+      }
+      return Transaction.findOneAndDelete({ id, userId }, session ? { session } : undefined);
+    });
     if (!deleted) {
       return res.status(404).json({ error: 'Transaction not found' });
     }
